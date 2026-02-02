@@ -1438,6 +1438,7 @@ dependencies = [
  "maplit",
  "mcp-types",
  "multimap",
+ "notify",
  "once_cell",
  "openssl-sys",
  "opentelemetry_sdk",
