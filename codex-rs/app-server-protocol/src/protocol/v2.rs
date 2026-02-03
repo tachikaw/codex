@@ -2698,8 +2698,44 @@ pub struct DynamicToolCallParams {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "v2/")]
 pub struct DynamicToolCallResponse {
-    pub output: String,
+    #[serde(flatten)]
+    pub result: DynamicToolCallResult,
     pub success: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(untagged, rename_all = "camelCase")]
+#[ts(export_to = "v2/")]
+pub enum DynamicToolCallResult {
+    /// Preferred structured tool output (for example text + images) that is
+    /// forwarded directly to the model as content items.
+    ContentItems {
+        #[serde(rename = "contentItems")]
+        content_items: Vec<DynamicToolCallOutputContentItem>,
+    },
+    /// Legacy plain-text tool output.
+    Output { output: String },
+}
+
+/// App-server-facing dynamic tool output items.
+///
+/// This is intentionally defined separately from
+/// `codex_protocol::dynamic_tools::DynamicToolCallOutputContentItem` and
+/// `codex_protocol::models::FunctionCallOutputContentItem` so the app-server API
+/// can evolve independently.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(tag = "type")]
+#[ts(export_to = "v2/")]
+pub enum DynamicToolCallOutputContentItem {
+    #[serde(alias = "input_text")]
+    InputText { text: String },
+    #[serde(alias = "input_image", rename_all = "camelCase")]
+    #[ts(rename_all = "camelCase")]
+    InputImage {
+        #[serde(alias = "image_url")]
+        image_url: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
@@ -3059,6 +3095,48 @@ mod tests {
                     "httpStatusCode": 401
                 }
             })
+        );
+    }
+
+    #[test]
+    fn dynamic_tool_response_serializes_content_items() {
+        let value = serde_json::to_value(DynamicToolCallResponse {
+            result: DynamicToolCallResult::ContentItems {
+                content_items: vec![DynamicToolCallOutputContentItem::InputText {
+                    text: "dynamic-ok".to_string(),
+                }],
+            },
+            success: true,
+        })
+        .unwrap();
+
+        assert_eq!(
+            value,
+            json!({
+                "success": true,
+                "contentItems": [
+                    {
+                        "type": "inputText",
+                        "text": "dynamic-ok"
+                    }
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn dynamic_tool_content_item_accepts_legacy_snake_case_payloads() {
+        let item = serde_json::from_value::<DynamicToolCallOutputContentItem>(json!({
+            "type": "input_image",
+            "image_url": "data:image/png;base64,AAA"
+        }))
+        .unwrap();
+
+        assert_eq!(
+            item,
+            DynamicToolCallOutputContentItem::InputImage {
+                image_url: "data:image/png;base64,AAA".to_string(),
+            }
         );
     }
 }
